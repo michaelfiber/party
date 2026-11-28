@@ -10,6 +10,7 @@
   const toastEl = document.getElementById("cam-toast");
 
   let stream = null;
+  let imageCapture = null;
   let facing = "user";
   let busy = false;
   let code = "";
@@ -65,10 +66,17 @@
         audio: false,
         video: {
           facingMode: { ideal: facing },
-          width: { ideal: 1920 },
-          height: { ideal: 1080 },
+          width: { ideal: 3840 },
+          height: { ideal: 2160 },
         },
       });
+      const track = stream.getVideoTracks()[0];
+      imageCapture = null;
+      if (track && typeof window.ImageCapture === "function") {
+        try {
+          imageCapture = new ImageCapture(track);
+        } catch (_) {}
+      }
       video.srcObject = stream;
       await video.play();
       showError("");
@@ -80,7 +88,7 @@
   function captureJPEG() {
     const srcW = video.videoWidth || 1280;
     const srcH = video.videoHeight || 720;
-    const maxEdge = 1600;
+    const maxEdge = 4096;
     let w = srcW;
     let h = srcH;
     if (Math.max(w, h) > maxEdge) {
@@ -93,7 +101,7 @@
     const ctx = canvas.getContext("2d");
     ctx.drawImage(video, 0, 0, w, h);
     return new Promise((resolve) => {
-      canvas.toBlob((blob) => resolve(blob), "image/jpeg", 0.84);
+      canvas.toBlob((blob) => resolve(blob), "image/jpeg", 0.92);
     });
   }
 
@@ -118,9 +126,21 @@
     return max > 18 && sum / n > 4;
   }
 
+  async function captureStill() {
+    if (imageCapture) {
+      try {
+        const blob = await imageCapture.takePhoto();
+        if (blob && blob.size > 0 && blob.size < 11 * 1024 * 1024 && /jpe?g/i.test(blob.type || "image/jpeg")) {
+          return blob;
+        }
+      } catch (_) {}
+    }
+    return captureJPEG();
+  }
+
   async function sendPhoto(opts) {
     const silent = Boolean(opts && opts.debug);
-    const blob = await captureJPEG();
+    const blob = silent ? await captureJPEG() : await captureStill();
     if (!blob) throw new Error("Could not take that photo");
     const body = new FormData();
     body.append("photo", blob, silent ? "debug.jpg" : "shot.jpg");
