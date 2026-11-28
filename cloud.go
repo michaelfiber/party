@@ -9,7 +9,10 @@ import (
 	"net/http"
 	"net/textproto"
 	"net/url"
+	"os"
+	"sort"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -95,6 +98,7 @@ func handleSelectFolder(w http.ResponseWriter, r *http.Request) {
 		p.FolderName = p.Name
 	}
 	putParty(p)
+	syncPartyToCloud(p.ID)
 	writeJSON(w, http.StatusOK, hostStatus(r, p))
 }
 
@@ -391,4 +395,241 @@ func cloudReady(p *Party) bool {
 		return p.FolderPath != "" || p.FolderName != ""
 	}
 	return p.FolderID != ""
+}
+
+// listCloudFileNames returns the names of files already in the party's cloud
+// folder.
+func listCloudFileNames(acc *Account, p *Party) (map[string]bool, error) {
+	names := map[string]bool{}
+	switch acc.Source {
+	case sourceGoogle:
+		q := fmt.Sprintf("trashed=false and mimeType != 'application/vnd.google-apps.folder' and '%s' in parents", strings.ReplaceAll(p.FolderID, `'`, `\'`))
+		token := ""
+		for {
+			u := "https://www.googleapis.com/drive/v3/files?pageSize=1000&fields=nextPageToken,files(name)&q=" + url.QueryEscape(q)
+			if token != "" {
+				u += "&pageToken=" + url.QueryEscape(token)
+			}
+			var payload struct {
+				NextPageToken string `json:"nextPageToken"`
+				Files         []struct {
+					Name string `json:"name"`
+				} `json:"files"`
+			}
+			if err := getJSON(u, acc.AccessToken, &payload); err != nil {
+				return nil, err
+			}
+			for _, f := range payload.Files {
+				names[f.Name] = true
+			}
+			if payload.NextPageToken == "" {
+				return names, nil
+			}
+			token = payload.NextPageToken
+		}
+	case sourceDropbox:
+		folder := strings.TrimRight(p.FolderPath, "/")
+		if folder == "" {
+			folder = "/" + strings.TrimSpace(p.Name)
+		}
+		type page struct {
+			Entries []struct {
+				Tag  string `json:".tag"`
+				Name string `json:"name"`
+			} `json:"entries"`
+			Cursor  string `json:"cursor"`
+			HasMore bool   `json:"has_more"`
+		}
+		var pg page
+		if err := postJSON("https://api.dropboxapi.com/2/files/list_folder", acc.AccessToken, map[string]any{"path": folder, "recursive": false, "limit": 2000}, &pg); err != nil {
+			return nil, err
+		}
+		for {
+			for _, e := range pg.Entries {
+				if e.Tag == "file" {
+					names[e.Name] = true
+				}
+			}
+			if !pg.HasMore {
+				return names, nil
+			}
+			cursor := pg.Cursor
+			pg = page{}
+			if err := postJSON("https://api.dropboxapi.com/2/files/list_folder/continue", acc.AccessToken, map[string]any{"cursor": cursor}, &pg); err != nil {
+				return nil, err
+			}
+		}
+	case sourceOneDrive:
+		parent := p.FolderID
+		u := "https://graph.microsoft.com/v1.0/me/drive/root/children?$top=200&$select=name,file"
+		if parent != "" {
+			u = "https://graph.microsoft.com/v1.0/me/drive/items/" + url.PathEscape(parent) + "/children?$top=200&$select=name,file"
+		}
+		for u != "" {
+			var payload struct {
+				Next  string `json:"@odata.nextLink"`
+				Value []struct {
+					Name string    `json:"name"`
+					File *struct{} `json:"file"`
+				} `json:"value"`
+			}
+			if err := getJSON(u, acc.AccessToken, &payload); err != nil {
+				return nil, err
+			}
+			for _, it := range payload.Value {
+				if it.File != nil {
+					names[it.Name] = true
+				}
+			}
+			u = payload.Next
+		}
+		return names, nil
+	}
+	return nil, fmt.Errorf("unknown cloud")
+}
+
+var (
+	syncMu       sync.Mutex
+	syncRunning  = map[string]bool{}
+	syncAgain    = map[string]bool{}
+	syncAttempts = map[string]int{}
+	syncTimers   = map[string]*time.Timer{}
+)
+
+const (
+	syncRetryBase = 15 * time.Second
+	syncRetryMax  = 30 * time.Minute
+)
+
+func syncRetryDelay(attempt int) time.Duration {
+	d := syncRetryBase
+	for i := 1; i < attempt && d < syncRetryMax; i++ {
+		d *= 2
+	}
+	if d > syncRetryMax {
+		d = syncRetryMax
+	}
+	return d
+}
+
+// syncPartyToCloud scans the party's cloud folder and uploads every saved
+// photo that is not there yet, so choosing or changing the folder (or
+// snapping photos before connecting) still ends with the full set in the
+// cloud. Runs in the background; overlapping requests are coalesced. Any
+// pending retry is cancelled and the backoff starts over.
+func syncPartyToCloud(partyID string) {
+	syncMu.Lock()
+	syncAttempts[partyID] = 0
+	if t := syncTimers[partyID]; t != nil {
+		t.Stop()
+		delete(syncTimers, partyID)
+	}
+	syncMu.Unlock()
+	runSync(partyID)
+}
+
+// retrySyncLater schedules a sync with exponential backoff unless one is
+// already pending.
+func retrySyncLater(partyID string) {
+	syncMu.Lock()
+	defer syncMu.Unlock()
+	scheduleRetryLocked(partyID)
+}
+
+func scheduleRetryLocked(partyID string) {
+	if syncTimers[partyID] != nil {
+		return
+	}
+	syncAttempts[partyID]++
+	d := syncRetryDelay(syncAttempts[partyID])
+	syncTimers[partyID] = time.AfterFunc(d, func() {
+		syncMu.Lock()
+		delete(syncTimers, partyID)
+		syncMu.Unlock()
+		runSync(partyID)
+	})
+}
+
+func runSync(partyID string) {
+	syncMu.Lock()
+	if syncRunning[partyID] {
+		syncAgain[partyID] = true
+		syncMu.Unlock()
+		return
+	}
+	syncRunning[partyID] = true
+	syncMu.Unlock()
+	go func() {
+		for {
+			ok := doSyncParty(partyID)
+			syncMu.Lock()
+			if ok {
+				syncAttempts[partyID] = 0
+			} else {
+				scheduleRetryLocked(partyID)
+			}
+			if syncAgain[partyID] {
+				syncAgain[partyID] = false
+				syncMu.Unlock()
+				continue
+			}
+			delete(syncRunning, partyID)
+			syncMu.Unlock()
+			return
+		}
+	}()
+}
+
+// doSyncParty reports whether nothing is left that a retry could fix.
+func doSyncParty(partyID string) bool {
+	p := getParty(partyID)
+	if p == nil || !cloudReady(p) {
+		return true
+	}
+	acc := maybeRefresh(p)
+	if acc == nil {
+		return false
+	}
+	existing, err := listCloudFileNames(acc, p)
+	if err != nil {
+		logf("cloud sync list %s: %v", p.Code, err)
+		return false
+	}
+	list := shotsForParty(p.ID)
+	sort.Slice(list, func(i, j int) bool { return list[i].Created.Before(list[j].Created) })
+	allOK := true
+	for i := range list {
+		s := list[i]
+		// The folder may have changed again while we were working.
+		if cur := getParty(partyID); cur == nil || cur.FolderID != p.FolderID || cur.FolderPath != p.FolderPath {
+			return true
+		}
+		if existing[s.Name] {
+			markShotCloud(s.ID, true, "")
+			continue
+		}
+		raw, err := os.ReadFile(s.Path)
+		if err != nil {
+			logf("cloud sync read %s: %v", s.Name, err)
+			continue
+		}
+		if err := uploadShotToCloud(p, &s, raw); err != nil {
+			logf("cloud sync upload %s: %v", s.Name, err)
+			markShotCloud(s.ID, false, err.Error())
+			allOK = false
+			continue
+		}
+		markShotCloud(s.ID, true, "")
+	}
+	return allOK
+}
+
+func markShotCloud(id string, ok bool, errMsg string) {
+	storeMu.Lock()
+	if s := shots[id]; s != nil {
+		s.CloudOK = ok
+		s.CloudErr = errMsg
+	}
+	storeMu.Unlock()
+	persistShots()
 }

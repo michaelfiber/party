@@ -260,6 +260,7 @@ func handleShot(w http.ResponseWriter, r *http.Request) {
 		if err := uploadShotToCloud(p, s, raw); err != nil {
 			s.CloudErr = err.Error()
 			logf("cloud upload %s: %v", p.Code, err)
+			defer retrySyncLater(p.ID)
 		} else {
 			s.CloudOK = true
 		}
