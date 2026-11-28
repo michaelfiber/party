@@ -37,13 +37,13 @@ func debugMode() bool {
 	return !strings.EqualFold(env("PARTY_ENV"), "production")
 }
 
-const hostedBaseURL = "https://cubeofb.org/party"
+const hostedBaseURL = "https://party.pictures"
 
 func publicBaseURL(r *http.Request) string {
 	if v := env("PARTY_PUBLIC_BASE_URL"); v != "" {
 		return strings.TrimRight(v, "/")
 	}
-	if hostedOnCube(r) {
+	if hostedOnParty(r) {
 		return hostedBaseURL
 	}
 	scheme := "http"
@@ -63,7 +63,7 @@ func publicBaseURL(r *http.Request) string {
 	return "http://127.0.0.1:3066"
 }
 
-func hostedOnCube(r *http.Request) bool {
+func hostedOnParty(r *http.Request) bool {
 	if r == nil {
 		return false
 	}
@@ -71,7 +71,7 @@ func hostedOnCube(r *http.Request) bool {
 	if i := strings.Index(host, ":"); i >= 0 {
 		host = host[:i]
 	}
-	return host == "cubeofb.org" || host == "www.cubeofb.org"
+	return host == "party.pictures" || host == "www.party.pictures"
 }
 
 func pathFromBase(raw string) string {

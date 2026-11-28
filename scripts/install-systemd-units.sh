@@ -108,5 +108,5 @@ echo
 systemctl --no-pager --full status party.service party-tunnel.service || true
 systemctl --no-pager --full status party-update.timer || true
 echo
-echo "Installed. Party: https://cubeofb.org/party/"
+echo "Installed. Party: https://party.pictures/"
 echo "Logs: journalctl -u party -u party-tunnel -u party-update -f"

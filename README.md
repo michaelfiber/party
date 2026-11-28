@@ -1,6 +1,6 @@
 # Party Cam
 
-Live at **[https://cubeofb.org/party/](https://cubeofb.org/party/)**.
+Live at **[https://party.pictures/](https://party.pictures/)**.
 
 Go server + vanilla JS. Disposable cameras for a wedding or house party: the host logs in with an SMS code, starts a party (or opens one already saved on that phone), points it at a Google Drive, Dropbox, or OneDrive folder, and puts a QR code on the tables. Guests scan it, their browser becomes a camera, and every photo — of other people or a selfie — streams into that one folder. Guest cameras stay public; creating or opening a party does not.
 
@@ -44,11 +44,11 @@ Manual update check:
 sudo /home/michael/party/scripts/auto-update.sh
 ```
 
-## Public URL (cubeofb.org)
+## Public URL (party.pictures)
 
-The app is hosted at [https://cubeofb.org/party/](https://cubeofb.org/party/). The Pi reverse-tunnels `:3066` to the VPS; nginx proxies `/party/` there. `PARTY_PUBLIC_BASE_URL` defaults to that URL so guest QR codes, cookies, and OAuth stay under `/party/`.
+The app is hosted at [https://party.pictures/](https://party.pictures/). The Pi reverse-tunnels `:3066` to the VPS; nginx proxies the site root there. `PARTY_PUBLIC_BASE_URL` defaults to that URL so guest QR codes, cookies, and OAuth use it.
 
-Merge `nginx.conf` into the live cubeofb.org server block, then:
+Install `nginx-party.pictures.conf` as `/etc/nginx/sites-available/party.pictures` (enable it, then run certbot for HTTPS). To keep old `cubeofb.org/party/` links working, merge `nginx.conf` into the cubeofb.org server block; it redirects to party.pictures. Then:
 
 ```bash
 sudo nginx -t && sudo systemctl reload nginx
@@ -57,9 +57,9 @@ sudo nginx -t && sudo systemctl reload nginx
 
 Cloud console redirect URIs:
 
-- `https://cubeofb.org/party/api/oauth/google/callback`
-- `https://cubeofb.org/party/api/oauth/dropbox/callback`
-- `https://cubeofb.org/party/api/oauth/onedrive/callback`
+- `https://party.pictures/api/oauth/google/callback`
+- `https://party.pictures/api/oauth/dropbox/callback`
+- `https://party.pictures/api/oauth/onedrive/callback`
 
 ## Flow
 

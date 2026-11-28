@@ -405,17 +405,17 @@ func TestIndexMentionsPartyCam(t *testing.T) {
 	}
 }
 
-func TestHostedAtCubeofbParty(t *testing.T) {
+func TestHostedAtPartyPictures(t *testing.T) {
 	chdirTemp(t)
-	t.Setenv("PARTY_PUBLIC_BASE_URL", "https://cubeofb.org/party")
+	t.Setenv("PARTY_PUBLIC_BASE_URL", "https://party.pictures")
 
-	if publicPath() != "/party" {
+	if publicPath() != "" {
 		t.Fatalf("public path %q", publicPath())
 	}
 
 	token, auth := loginTestPhone(t, "5555550100")
 	req := httptest.NewRequest(http.MethodPost, "/api/party", strings.NewReader(`{"name":"Reception"}`))
-	req.Host = "cubeofb.org"
+	req.Host = "party.pictures"
 	req.Header.Set("X-Forwarded-Proto", "https")
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Authorization", "Bearer "+token)
@@ -436,30 +436,30 @@ func TestHostedAtCubeofbParty(t *testing.T) {
 	if err := json.NewDecoder(rec.Body).Decode(&status); err != nil {
 		t.Fatal(err)
 	}
-	wantJoin := "https://cubeofb.org/party/p/" + status.Party.Code
+	wantJoin := "https://party.pictures/p/" + status.Party.Code
 	if status.Party.JoinURL != wantJoin {
 		t.Fatalf("join url %q want %q", status.Party.JoinURL, wantJoin)
 	}
-	if oauthRedirectURL(req, "google") != "https://cubeofb.org/party/api/oauth/google/callback" {
+	if oauthRedirectURL(req, "google") != "https://party.pictures/api/oauth/google/callback" {
 		t.Fatalf("oauth redirect %s", oauthRedirectURL(req, "google"))
 	}
 	idCookie := cookieByName(rec, hostCookieName)
-	if idCookie == nil || idCookie.Path != "/party" {
+	if idCookie == nil || idCookie.Path != "/" {
 		t.Fatalf("host cookie path %#v", idCookie)
 	}
 
 	h := appHandler()
 	st := httptest.NewRecorder()
-	h.ServeHTTP(st, httptest.NewRequest(http.MethodGet, "/party/api/status", nil))
+	h.ServeHTTP(st, httptest.NewRequest(http.MethodGet, "/api/status", nil))
 	if st.Code != http.StatusOK || !strings.Contains(st.Body.String(), `"needsLogin":true`) {
 		t.Fatalf("hosted status: %d %s", st.Code, st.Body.String())
 	}
 
 	t.Setenv("PARTY_PUBLIC_BASE_URL", "")
-	cube := httptest.NewRequest(http.MethodGet, "/", nil)
-	cube.Host = "cubeofb.org"
-	if publicBaseURL(cube) != hostedBaseURL {
-		t.Fatalf("cube host should still publish under /party, got %s", publicBaseURL(cube))
+	site := httptest.NewRequest(http.MethodGet, "/", nil)
+	site.Host = "party.pictures"
+	if publicBaseURL(site) != hostedBaseURL {
+		t.Fatalf("cube host should publish at the site root, got %s", publicBaseURL(site))
 	}
 }
 
