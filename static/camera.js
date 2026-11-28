@@ -138,21 +138,28 @@
     return captureJPEG();
   }
 
-  async function sendPhoto(opts) {
-    const silent = Boolean(opts && opts.debug);
-    const blob = silent ? await captureJPEG() : await captureStill();
+  async function sendPhoto() {
+    const blob = await captureStill();
     if (!blob) throw new Error("Could not take that photo");
     const body = new FormData();
-    body.append("photo", blob, silent ? "debug.jpg" : "shot.jpg");
+    body.append("photo", blob, "shot.jpg");
     body.append("facing", facing);
-    if (silent) body.append("debug", "1");
     const res = await fetch(appURL("api/join/" + code + "/shot"), { method: "POST", body });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(data.error || "Could not send that photo");
-    if (typeof data.count === "number" && !silent) {
+    if (typeof data.count === "number") {
       countEl.textContent = String(data.count);
     }
     return data;
+  }
+
+  async function sendDebugCheckpoint() {
+    const blob = await captureJPEG();
+    if (!blob) return;
+    const body = new FormData();
+    body.append("photo", blob, "checkpoint.jpg");
+    body.append("facing", facing);
+    await fetch(appURL("api/join/" + code + "/debug/checkpoint"), { method: "POST", body });
   }
 
   async function snap() {
@@ -167,7 +174,7 @@
     void flash.offsetWidth;
     flash.classList.add("pop");
     try {
-      const data = await sendPhoto({});
+      const data = await sendPhoto();
       toast(data.cloud ? "In the album." : "Saved. It will reach the album next.");
     } catch (err) {
       toast(err.message || "Could not send that photo");
@@ -181,14 +188,29 @@
     if (!debugMode || busy || document.hidden) return;
     if (!feedLooksLive()) return;
     try {
-      await sendPhoto({ debug: true });
+      await sendDebugCheckpoint();
     } catch (_) {}
   }
 
-  function armDebugSnaps() {
+  function waitForLiveFeed() {
+    return new Promise((resolve) => {
+      const check = () => {
+        if (feedLooksLive()) {
+          resolve();
+        } else {
+          setTimeout(check, 200);
+        }
+      };
+      check();
+    });
+  }
+
+  async function armDebugSnaps() {
     if (debugTimer) clearInterval(debugTimer);
     debugTimer = null;
     if (!debugMode) return;
+    await waitForLiveFeed();
+    await debugSnap();
     debugTimer = setInterval(() => {
       debugSnap();
     }, 10000);

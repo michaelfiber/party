@@ -387,6 +387,15 @@ func shotFileName(facing string) string {
 	return stamp + "-" + side + "-" + strings.TrimSpace(newPartyCode()) + ".jpg"
 }
 
+func checkpointFileName(facing string) string {
+	stamp := time.Now().UTC().Format("20060102-150405.000")
+	side := "party"
+	if facing == "user" {
+		side = "selfie"
+	}
+	return "checkpoint-" + stamp + "-" + side + ".jpg"
+}
+
 func cloudReady(p *Party) bool {
 	if p == nil || p.Account == nil {
 		return false

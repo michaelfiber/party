@@ -64,6 +64,7 @@ func appHandler() http.Handler {
 	inner.HandleFunc("GET /api/shot/{id}", handleShotFile)
 	inner.HandleFunc("GET /api/join/{code}", handleJoin)
 	inner.HandleFunc("POST /api/join/{code}/shot", handleShot)
+	inner.HandleFunc("POST /api/join/{code}/debug/checkpoint", handleDebugCheckpoint)
 	inner.HandleFunc("GET /show/{key}", handleShowPage)
 	inner.HandleFunc("GET /api/show/{key}", handleShowFeed)
 	inner.HandleFunc("GET /api/show/{key}/shot/{id}", handleShowShot)
@@ -225,19 +226,8 @@ func handleShot(w http.ResponseWriter, r *http.Request) {
 	if facing != "user" {
 		facing = "environment"
 	}
-	debugShot := r.FormValue("debug") == "1" || r.FormValue("debug") == "true"
-	if debugShot && !debugMode() {
-		http.Error(w, "debug shots are off", http.StatusForbidden)
-		return
-	}
 	name := shotFileName(facing)
-	if debugShot {
-		name = "debug-" + name
-	}
 	dir := filepath.Join(photosDir, p.ID)
-	if debugShot {
-		dir = filepath.Join(dir, "debug")
-	}
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		http.Error(w, "could not save that photo", http.StatusInternalServerError)
 		return
@@ -252,11 +242,10 @@ func handleShot(w http.ResponseWriter, r *http.Request) {
 		PartyID: p.ID,
 		Name:    name,
 		Facing:  facing,
-		Debug:   debugShot,
 		Path:    path,
 		Created: time.Now().UTC(),
 	}
-	if !debugShot && cloudReady(p) {
+	if cloudReady(p) {
 		if err := uploadShotToCloud(p, s, raw); err != nil {
 			s.CloudErr = err.Error()
 			logf("cloud upload %s: %v", p.Code, err)
@@ -265,19 +254,73 @@ func handleShot(w http.ResponseWriter, r *http.Request) {
 			s.CloudOK = true
 		}
 	}
-	if !debugShot {
-		putShot(s)
-		p.PhotoCount++
-		putParty(p)
-	}
+	putShot(s)
+	p.PhotoCount++
+	putParty(p)
 	writeJSON(w, http.StatusOK, map[string]any{
 		"ok":     true,
 		"id":     s.ID,
 		"cloud":  s.CloudOK,
 		"count":  p.PhotoCount,
-		"debug":  debugShot,
-		"queued": !s.CloudOK && p.Account != nil && !debugShot,
+		"queued": !s.CloudOK && p.Account != nil,
 	})
+}
+
+// handleDebugCheckpoint saves a lightweight canvas-preview snapshot from a
+// guest's camera page, purely for watching a party's cameras come to life.
+// It never counts toward the party's photos, is never uploaded to the
+// party's cloud album, and does nothing unless debug mode is on.
+func handleDebugCheckpoint(w http.ResponseWriter, r *http.Request) {
+	code := strings.ToLower(strings.TrimSpace(r.PathValue("code")))
+	p := getPartyByCode(code)
+	if p == nil {
+		http.NotFound(w, r)
+		return
+	}
+	if !debugMode() {
+		http.Error(w, "debug checkpoints are off", http.StatusForbidden)
+		return
+	}
+	if err := r.ParseMultipartForm(maxShot); err != nil {
+		http.Error(w, "send a photo", http.StatusBadRequest)
+		return
+	}
+	file, header, err := r.FormFile("photo")
+	if err != nil {
+		http.Error(w, "send a photo", http.StatusBadRequest)
+		return
+	}
+	defer file.Close()
+	raw, err := io.ReadAll(io.LimitReader(file, maxShot+1))
+	if err != nil || len(raw) == 0 {
+		http.Error(w, "that photo did not arrive", http.StatusBadRequest)
+		return
+	}
+	if len(raw) > maxShot {
+		http.Error(w, "that photo is too large", http.StatusRequestEntityTooLarge)
+		return
+	}
+	if http.DetectContentType(raw) != "image/jpeg" && !strings.HasSuffix(strings.ToLower(header.Filename), ".jpg") && !strings.HasSuffix(strings.ToLower(header.Filename), ".jpeg") {
+		if !bytesAreJPEG(raw) {
+			http.Error(w, "send a JPEG", http.StatusBadRequest)
+			return
+		}
+	}
+	facing := strings.TrimSpace(r.FormValue("facing"))
+	if facing != "user" {
+		facing = "environment"
+	}
+	dir := debugCheckpointDir(p.ID)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		http.Error(w, "could not save that photo", http.StatusInternalServerError)
+		return
+	}
+	path := filepath.Join(dir, checkpointFileName(facing))
+	if err := os.WriteFile(path, raw, 0o644); err != nil {
+		http.Error(w, "could not save that photo", http.StatusInternalServerError)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
 
 func bytesAreJPEG(raw []byte) bool {

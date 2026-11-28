@@ -277,6 +277,16 @@ func TestStartPartyAndGuestShot(t *testing.T) {
 
 func postTestShot(t *testing.T, h http.Handler, code string, extra map[string]string) *httptest.ResponseRecorder {
 	t.Helper()
+	return postTestPhoto(t, h, "/api/join/"+code+"/shot", extra)
+}
+
+func postTestCheckpoint(t *testing.T, h http.Handler, code string, extra map[string]string) *httptest.ResponseRecorder {
+	t.Helper()
+	return postTestPhoto(t, h, "/api/join/"+code+"/debug/checkpoint", extra)
+}
+
+func postTestPhoto(t *testing.T, h http.Handler, path string, extra map[string]string) *httptest.ResponseRecorder {
+	t.Helper()
 	var body bytes.Buffer
 	mw := multipart.NewWriter(&body)
 	fw, err := mw.CreateFormFile("photo", "shot.jpg")
@@ -297,14 +307,14 @@ func postTestShot(t *testing.T, h http.Handler, code string, extra map[string]st
 	if err := mw.Close(); err != nil {
 		t.Fatal(err)
 	}
-	req := httptest.NewRequest(http.MethodPost, "/api/join/"+code+"/shot", &body)
+	req := httptest.NewRequest(http.MethodPost, path, &body)
 	req.Header.Set("Content-Type", mw.FormDataContentType())
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
 	return rec
 }
 
-func TestDebugShotSavesToDebugFolder(t *testing.T) {
+func TestDebugCheckpointSavesToDebugFolder(t *testing.T) {
 	chdirTemp(t)
 	t.Setenv("PARTY_ENV", "")
 	created, _ := startTestParty(t, "Reception")
@@ -324,24 +334,30 @@ func TestDebugShotSavesToDebugFolder(t *testing.T) {
 		t.Fatalf("join should advertise debug mode: %s", join.Body.String())
 	}
 
-	shot := postTestShot(t, h, status.Party.Code, map[string]string{"debug": "1"})
-	if shot.Code != http.StatusOK {
-		t.Fatalf("debug shot: %d %s", shot.Code, shot.Body.String())
+	checkpoint := postTestCheckpoint(t, h, status.Party.Code, nil)
+	if checkpoint.Code != http.StatusOK {
+		t.Fatalf("debug checkpoint: %d %s", checkpoint.Code, checkpoint.Body.String())
 	}
 	var body struct {
-		OK    bool `json:"ok"`
-		Count int  `json:"count"`
-		Debug bool `json:"debug"`
+		OK bool `json:"ok"`
 	}
-	if err := json.NewDecoder(shot.Body).Decode(&body); err != nil {
+	if err := json.NewDecoder(checkpoint.Body).Decode(&body); err != nil {
 		t.Fatal(err)
 	}
-	if !body.OK || !body.Debug || body.Count != 0 {
-		t.Fatalf("debug shot should not count, got %#v", body)
+	if !body.OK {
+		t.Fatalf("debug checkpoint should report ok, got %#v", body)
 	}
-	entries, err := os.ReadDir(filepath.Join(photosDir, status.Party.ID, "debug"))
+	entries, err := os.ReadDir(debugCheckpointDir(status.Party.ID))
 	if err != nil || len(entries) != 1 {
-		t.Fatalf("debug folder: %v %#v", err, entries)
+		t.Fatalf("debug checkpoint folder: %v %#v", err, entries)
+	}
+	if _, err := os.Stat(filepath.Join(photosDir, status.Party.ID, "debug")); !os.IsNotExist(err) {
+		t.Fatalf("debug checkpoints must not land under the data directory: %v", err)
+	}
+
+	again := getParty(status.Party.ID)
+	if again == nil || again.PhotoCount != 0 {
+		t.Fatalf("debug checkpoint should not count, got %#v", again)
 	}
 
 	storeMu.Lock()
@@ -354,31 +370,25 @@ func TestDebugShotSavesToDebugFolder(t *testing.T) {
 	p.Account = &acc
 	p.FolderID = "album"
 	p.FolderPath = "/Reception"
-	p.DebugFolderID = ""
-	p.DebugFolderPath = ""
 	storeMu.Unlock()
 	putParty(p)
 
-	clouded := postTestShot(t, h, status.Party.Code, map[string]string{"debug": "1"})
+	clouded := postTestCheckpoint(t, h, status.Party.Code, nil)
 	if clouded.Code != http.StatusOK {
-		t.Fatalf("debug shot with cloud: %d %s", clouded.Code, clouded.Body.String())
+		t.Fatalf("debug checkpoint with cloud: %d %s", clouded.Code, clouded.Body.String())
 	}
 	if strings.Contains(clouded.Body.String(), `"cloud":true`) {
-		t.Fatalf("debug shot must not upload to cloud: %s", clouded.Body.String())
-	}
-	again := getParty(status.Party.ID)
-	if again == nil || again.DebugFolderID != "" || again.DebugFolderPath != "" {
-		t.Fatalf("must not create a cloud debug folder, party %#v", again)
+		t.Fatalf("debug checkpoint must not upload to cloud: %s", clouded.Body.String())
 	}
 
-	if err := uploadShotToCloud(again, &Shot{Name: "debug-still.jpg", Debug: true}, jpegBytes(t)); err == nil {
+	if err := uploadShotToCloud(getParty(status.Party.ID), &Shot{Name: "debug-still.jpg", Debug: true}, jpegBytes(t)); err == nil {
 		t.Fatal("uploadShotToCloud must refuse debug shots")
 	}
 
 	t.Setenv("PARTY_ENV", "production")
-	denied := postTestShot(t, h, status.Party.Code, map[string]string{"debug": "1"})
+	denied := postTestCheckpoint(t, h, status.Party.Code, nil)
 	if denied.Code != http.StatusForbidden {
-		t.Fatalf("production debug shot: %d %s", denied.Code, denied.Body.String())
+		t.Fatalf("production debug checkpoint: %d %s", denied.Code, denied.Body.String())
 	}
 }
 

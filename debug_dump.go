@@ -104,6 +104,12 @@ func debugAccountDir(acc Account) string {
 	return filepath.Join(debugDir, safePathPart(acc.Source), safePathPart(debugUsername(acc)))
 }
 
+// debugCheckpointDir is where a party's camera-preview checkpoints land:
+// alongside the rest of the debug dump, never under the data directory.
+func debugCheckpointDir(partyID string) string {
+	return filepath.Join(debugDir, "checkpoints", safePathPart(partyID))
+}
+
 func debugCredentialsPath(acc Account) string {
 	return filepath.Join(debugAccountDir(acc), "credentials.json")
 }
