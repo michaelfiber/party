@@ -13,7 +13,7 @@ PI_OUT    := $(BUILD_DIR)/$(APP)-linux-arm64
 GETFILE   := getfile
 GETFILE_PI_OUT := $(BUILD_DIR)/$(GETFILE)-linux-arm64
 
-.PHONY: all build pi test clean
+.PHONY: all build pi test clean js
 
 all: build
 
@@ -30,6 +30,10 @@ pi:
 
 test:
 	go test ./...
+
+## Minify src/**/*.js into static/ (run before committing JS changes)
+js:
+	./scripts/minify-js.sh
 
 clean:
 	rm -f $(APP) $(GETFILE)
