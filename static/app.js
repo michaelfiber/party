@@ -265,8 +265,6 @@
     return folder.id || folder.path || "";
   }
 
-  // `stack` is the chain of folders opened from the top of the drive, so we
-  // can show the path, jump back to any level, and select the current folder.
   async function loadFolders(stack) {
     const next = Array.isArray(stack) ? stack : [];
     const current = next[next.length - 1];

@@ -36,7 +36,6 @@
     fit();
   }
 
-  // Shrink the paper preview to fit narrow screens; printing ignores this.
   function fit() {
     sheet.style.transform = "";
     wrap.style.height = "";
@@ -60,7 +59,6 @@
   });
 
   printBtn.addEventListener("click", () => {
-    // Wait for every QR image so none print blank.
     const imgs = Array.from(sheet.querySelectorAll("img"));
     Promise.all(imgs.map((img) => (img.complete ? null : img.decode().catch(() => null)))).then(() => window.print());
   });

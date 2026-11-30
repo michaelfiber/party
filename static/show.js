@@ -15,9 +15,9 @@
   const fsBtn = document.getElementById("show-fs");
 
   const key = (window.location.pathname.split("/").filter(Boolean).pop() || "").trim();
-  const order = []; // every shot id, oldest first
+  const order = [];
   const known = new Set();
-  const fresh = []; // ids that arrived since the page loaded, shown next
+  const fresh = [];
   let firstLoad = true;
   let front = 0;
   let cursor = -1;
@@ -61,7 +61,7 @@
       if (!res.ok) return;
       data = await res.json();
     } catch (_) {
-      return; // Wi-Fi blip: keep showing what we have.
+      return;
     }
     nameEl.textContent = data.name || "Party Cam";
     emptyName.textContent = data.name || "Party Cam";
@@ -82,12 +82,10 @@
     if (firstLoad) {
       firstLoad = false;
       if (order.length) {
-        // Start on the newest photo, then loop through the whole album.
         cursor = order.length - 2;
         advance();
       }
     } else if (added) {
-      // Cut over to new photos quickly instead of waiting out the current slide.
       schedule(showing ? NEW_DELAY_MS : 0);
     }
     emptyEl.hidden = order.length > 0;
@@ -124,7 +122,6 @@
     try {
       await img.decode();
     } catch (_) {
-      // Photo missing on the server: drop it and move on.
       const i = order.indexOf(next.id);
       if (i >= 0) {
         order.splice(i, 1);
@@ -135,20 +132,18 @@
     }
     bg.style.backgroundImage = 'url("' + url + '")';
     incoming.classList.remove("on");
-    void incoming.offsetWidth; // restart the slow zoom
+    void incoming.offsetWidth;
     incoming.classList.add("on");
     slides[front].classList.remove("on");
     front = 1 - front;
     showing = next.id;
     newEl.hidden = !next.isNew;
     if (next.isNew) {
-      // Let a new arrival's place in the loop follow on from here.
       cursor = order.indexOf(next.id);
     }
     schedule(fresh.length ? Math.max(SLIDE_MS / 2, 3000) : SLIDE_MS);
   }
 
-  // Keep the tablet awake while the slideshow is up.
   let wakeLock = null;
   async function keepAwake() {
     try {
@@ -166,7 +161,6 @@
     }
   });
 
-  // Full screen, and tuck the button away when nobody is touching the screen.
   const canFullscreen = !!(document.documentElement.requestFullscreen || document.documentElement.webkitRequestFullscreen);
   fsBtn.hidden = !canFullscreen;
   fsBtn.addEventListener("click", () => {

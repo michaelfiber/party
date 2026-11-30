@@ -1,5 +1,3 @@
-// Shows a fixed "under development" banner whenever the server is in debug mode
-// (PARTY_ENV is not "production"). Loaded by every page.
 (() => {
   fetch(new URL("api/status", document.baseURI), { cache: "no-store", credentials: "same-origin" })
     .then((res) => res.json())
