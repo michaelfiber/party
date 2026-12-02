@@ -1,0 +1,33 @@
+# Party Cam
+
+> Party Cam (https://party.pictures/) is a fun, modern take on the disposable cameras couples used to leave on the tables at weddings and collect at the end of the night. Instead of plastic cameras, it uses the phones your guests already have with them, and no one has to install an app. It's great for weddings, company events and parties of any size.
+
+The host puts a QR code on every table, or on a TV or tablet. Guests scan it with their phone, the phone's web browser becomes a camera, and every photo or selfie they take goes straight into one shared album in the host's Google Drive, Dropbox or OneDrive. At the end of the night, the host already has everyone's pictures in one place.
+
+## Great for
+
+- **Weddings**: the disposable-camera tradition without buying cameras, collecting them or waiting for prints. You get every candid shot from every table.
+- **Company events**: holiday parties, conferences, retreats and team outings. Everyone's photos go into one company folder.
+- **Parties**: birthdays, anniversaries, reunions, graduations and house parties.
+
+## Why hosts like it
+
+- **No apps to install**: not for the host, not for the guests. Guests just scan a QR code with the camera they already carry.
+- **One shared album**: every guest's photos go to a single folder in the host's own Google Drive, Dropbox or OneDrive account.
+- **Printable QR table cards**: print a sheet and put one on every table.
+- **Live slideshow**: show the photos on a TV or tablet as guests take them.
+- **Nothing to buy, hand out or collect.**
+
+## How it works
+
+1. The host opens https://party.pictures/, logs in with a code texted to their phone, and starts a party.
+2. They connect Google Drive, Dropbox or OneDrive and choose the folder that should get the photos.
+3. They print the QR cards for the tables, or put the live slideshow on a big screen with its own QR code.
+4. Guests scan, snap and share. Every photo lands in the album and pops up in the slideshow.
+
+## Links
+
+- [Party Cam](https://party.pictures/): start a party
+- [Privacy policy](https://party.pictures/privacy)
+- [Terms of service](https://party.pictures/terms)
+- [Party Photobooth](https://photobooth.pictures/): an instant photo booth website from the same creators
